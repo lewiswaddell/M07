@@ -126,3 +126,8 @@ Because the query processed about 4 GB and took about 30 seconds, the results we
 # Certificate of Completion
 
 ![LinkedIn Learning certificate of completion](certificate.png){fig-alt="LinkedIn Learning certificate for Data Analytics with Google Cloud BigQuery and Looker Studio"}
+
+# Appendix
+
+- [GitHub Repository](https://github.com/lewiswaddell/M07.git)
+- [GitHub Pages](https://lewiswaddell.github.io/M07/)
