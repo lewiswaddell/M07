@@ -1,0 +1,128 @@
+---
+title: "M07-Data Analytics with Google Cloud BigQuery and Looker Studio"
+author: "Leeann Lewis-Waddell"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 4
+    number-sections: true
+    code-link: true
+    embed-resources: true
+    output-file: index.html
+editor: visual
+execute:
+  freeze: auto
+---
+
+# Course Overview
+
+This LinkedIn Learning course, taught by Yoyu Li, shows how to tell a story with data using two Google tools. The running example treats me as a data journalist writing about how global temperature has changed over the past century.
+
+-   **BigQuery:** a fully managed, cloud native data warehouse that runs SQL on gigabytes of data in seconds, with no infrastructure to maintain.
+-   **Looker Studio:** a free, browser based, self service BI tool that turns data into line charts, column charts, heat maps, and geo charts.
+
+# Visualizing BigQuery Data as Line Charts
+
+## Using a Public Dataset
+
+Google Cloud hosts over 200 free public datasets. The course uses **NOAA GSOD** (Global Surface Summary of the Day): weather observations such as temperature, wind speed, and air pressure from over 9,000 stations, covering 1929 to the present (almost 30 GB). Each year is its own table (`gsod1929` through `gsod2023`).
+
+1.  Open the BigQuery SQL Workspace in the Google Cloud console.
+2.  In Explorer, click Add Data, star the `bigquery-public-data` project, and search for `noaa_gsod`.
+3.  Use the **Preview** tab to peek at rows, the **Schema** tab for field names, meanings, and data types (for example, `temp` is mean temperature in Fahrenheit), and the **Details** tab for storage location and size.
+
+## Running a SQL Query and Controlling Cost
+
+-   Tables outside my project are referenced as `` `project.dataset.table` ``, wrapped in backticks, not single quotes. The full ID can be copied from the Details tab.
+-   BigQuery pricing is based mainly on the data each query processes, and the editor estimates this before the query runs.
+-   BigQuery stores data **by column**, so selecting only the needed columns cuts cost (374 KB for `SELECT *` vs. 16 KB for `SELECT temp` in the demo). `LIMIT` does not reduce the data scanned.
+-   To browse a table, use the Preview tab instead of `SELECT *`.
+
+## Aggregation
+
+Aggregate functions such as `AVG` summarize many rows. `AS` names the result column so it does not default to `f0_`.
+
+``` sql
+SELECT AVG(temp) AS mean_temp
+FROM `bigquery-public-data.noaa_gsod.gsod1929`
+```
+
+## Querying Multiple Tables
+
+A wildcard in the table name (`gsod*`) queries every year at once. `GROUP BY` (after `FROM`) sets how rows are grouped, and `ORDER BY` (after `GROUP BY`) sorts the output.
+
+``` sql
+SELECT year, AVG(temp) AS mean_temp
+FROM `bigquery-public-data.noaa_gsod.gsod*`
+GROUP BY year
+ORDER BY year ASC
+```
+
+Saving the query as a **view** stores a reference to the query (not the physical results) so it can be reused as a data source.
+
+## Creating a Line Chart in Looker Studio
+
+A warm up turned a CSV of monthly sales into a line chart, confirming the data as a table first and then changing the chart type. Unlike a CSV, BigQuery is a **live** data source, so reports update when the source data changes.
+
+## Challenge 1: Global Temperature Trend
+
+I connected the saved BigQuery view to Looker Studio, set the metric to mean temperature, changed the chart to a line chart, and sorted by year. Refinements included:
+
+-   Filtering out the unfinished current year so it does not skew the line.
+-   Setting the Y axis minimum to 32°F to make the trend easier to see.
+-   Adding a reference line at the overall average.
+
+The chart showed global average temperature rising about 4°F over the past century, with a few anomalies likely due to missing data.
+
+# Dimensions and Column Charts
+
+## Joining Two Datasets
+
+GSOD records have a station ID but no country. The `stations` reference table maps `usaf` (station ID) to a country, so an inner join (BigQuery's default) adds location to each observation. Aliases (`AS gsod`) shorten table names. Joins are resource intensive, so the demo limited it to the 1940s with `gsod194*`.
+
+## Filtering, Breakdown Dimensions, and Column Charts
+
+-   `WHERE country IN ('US', 'UK', 'IN')` keeps only selected countries instead of chaining `OR` conditions.
+-   Data was averaged and then grouped and ordered by year and country, then saved as a view.
+-   In Looker Studio, a **dimension** is how the data is sliced. With year as the dimension and average mean temperature as the metric, adding country as a **breakdown dimension** split the chart into one line per country.
+-   Line charts emphasize trends; column charts compare values side by side. Switching between them only requires changing the chart type.
+
+## String Functions
+
+To group years into decades, `SUBSTR(year, 1, 3)` takes the first three characters, and `||` (shorthand for `CONCAT`) appends "0s", turning 1921 into 1920s. The query was widened to all of the 1900s and the view was updated.
+
+## Updating an Existing Data Source
+
+Resource \> Manage added data sources \> Edit \> **Edit Connection** \> **Reconnect** refreshes the schema so new columns (like `decade`) appear. Reconnecting is needed when the schema changes, not when only the data changes.
+
+## Challenge 2: Temperature by Decade for Selected Countries
+
+Since the query and data source were already updated, the solution only required changing the chart's dimension from year to decade and sorting ascending.
+
+# Geo Charts
+
+## Creating a Geo Chart
+
+The demo calculated average temperature by country for 2022. An ISO country codes CSV was uploaded to BigQuery (Add data \> Local file, schema auto detect) and used in the query, which was saved as a view. In Looker Studio, a geo chart used the location field and mean temperature (aggregation set to average), shown in shades of blue.
+
+## Anatomy of a Complex SQL Query
+
+The final question compares each country's average temperature in a chosen period to a 50 year baseline (since 1973). The query worked in two steps:
+
+1.  A `WITH` clause defines a named subquery, essentially a temporary table that exists only inside the query. It joins GSOD with stations, groups by year and country, averages temperature, and casts the string year to an integer.
+2.  The main query builds a date/time year field so Looker Studio reads dates correctly, joins a baseline subquery with `USING` (shorthand for `ON` when both columns share a name), and subtracts the baseline from each year's average to get the temperature delta.
+
+Because the query processed about 4 GB and took about 30 seconds, the results were saved as a **table** instead of a view: More \> Query settings \> set a destination table, choose "Overwrite table," and allow large results.
+
+## Challenge 3: Country Temperature Change Map
+
+-   Connected the results table and used a **filled map** (powered by Google Maps, supporting country codes, postal codes, addresses, and coordinates).
+-   Set the date range dimension to the date/time year field and set country code to the Country geo type.
+-   Changed the color metric aggregation from sum to average so the delta displayed correctly.
+-   In the Style tab, set warm colors for increases (red or orange max, amber mid) and blue for the minimum.
+-   Added a date range control (default 2001 to 2010) to compare any period against the baseline.
+
+# Certificate of Completion
+
+![LinkedIn Learning certificate of completion](certificate.png){fig-alt="LinkedIn Learning certificate for Data Analytics with Google Cloud BigQuery and Looker Studio"}
